@@ -161,7 +161,7 @@ function renderQ(q) {
   if (q.passage) P.appendChild(el('div', 'passage', `<b>${esc(q.passageTitle)}</b>${esc(q.passage)}`));
   const pr = el('div', 'prompt');
   const sb = el('button', 'say', '🔊');
-  sb.onclick = () => TTS.say(q.listen || (q.type === 'write' ? q.char + '，' + (q.word || '') : q.say && !q.sayAfter ? q.say : q.prompt));
+  sb.onclick = () => TTS.say(q.listen || q.sayText || (q.type === 'write' ? (q.word || q.char) : q.say && !q.sayAfter ? q.say : q.prompt));
   pr.appendChild(sb); pr.appendChild(el('div', '', esc(q.prompt))); P.appendChild(pr);
   if (q.listen) { const big = el('button', 'say big', '🔊'); big.onclick = () => TTS.say(q.listen); P.appendChild(big); setTimeout(() => TTS.say(q.listen), 350); }
   ({ pick: rPick, judge: rJudge, fill: rFill, order: rOrder, match: rMatch, classify: rClassify, write: rWrite })[q.type](q, P);
@@ -302,7 +302,7 @@ function rWrite(q, P) {
   if (q.word) P.appendChild(el('div', '', `<div style="text-align:center;font-size:20px;color:#666;margin-bottom:6px">提示词：${esc(q.word.replace(q.char, '（ ）'))}</div>`));
   const size = Math.min(260, P.clientWidth - 40);
   const wb = el('div', 'wbox'); wb.style.width = wb.style.height = size + 'px';
-  wb.innerHTML = `<svg width="${size}" height="${size}"><line x1="0" y1="0" x2="${size}" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="${size}" y1="0" x2="0" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="${size / 2}" y1="0" x2="${size / 2}" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="0" y1="${size / 2}" x2="${size}" y2="${size / 2}" stroke="#f3b0b0" stroke-dasharray="6 6"/></svg>`;
+  wb.innerHTML = `<svg class="grid" width="${size}" height="${size}"><line x1="0" y1="0" x2="${size}" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="${size}" y1="0" x2="0" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="${size / 2}" y1="0" x2="${size / 2}" y2="${size}" stroke="#f3b0b0" stroke-dasharray="6 6"/><line x1="0" y1="${size / 2}" x2="${size}" y2="${size / 2}" stroke="#f3b0b0" stroke-dasharray="6 6"/></svg>`;
   const host = el('div'); wb.appendChild(host); P.appendChild(wb);
   const tools = el('div', 'wtools');
   const hintB = el('button', '', '💡 看字形'), redo = el('button', '', '↺ 重写');
