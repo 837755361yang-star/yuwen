@@ -31,6 +31,20 @@ const DUO_CHARS = new Set(DUOYIN.map(d => d[0]));
 const ALL_WORDS = [];
 for (const k in TABLES.ciyu) for (const [w, p] of TABLES.ciyu[k]) ALL_WORDS.push([w, p, k]);
 const BOOK_CHARS = Object.keys(CHAR_PY);
+const POLY = new Set(TABLES.poly || []);            // 有不止一个读音的字
+const hasTone = p => splitTone(p)[1] > 0;
+// 找一个能确定读音的词（词语表里，这个字的读音和课本标注一致）
+function ctxWord(c) {
+  for (const [w, p] of ALL_WORDS) {
+    if (!w.includes(c)) continue;
+    const syl = p.split(' ');
+    if (syl.length === w.length && syl[[...w].indexOf(c)] === CHAR_PY[c]) return w;
+  }
+  return null;
+}
+const pyOk = c => (!POLY.has(c) && hasTone(CHAR_PY[c])) || !!ctxWord(c);   // 能出“读音”题
+const listenOk = c => !POLY.has(c) && hasTone(CHAR_PY[c]) && !DUO_CHARS.has(c); // 能出“听音选字”题
+const dtOk = w => ![...w].some(ch => DUO_CHARS.has(ch));                    // 能出听写题
 
 for (const u of UNITS) {
   u.shizi = u.keys.flatMap(k => TABLES.shizi[k] || []);
@@ -81,7 +95,11 @@ function distractChars(word, n, u) {
 
 const GEN = {
   // 看字选读音
-  py: ({ c }) => ({ type: 'pick', big: c, prompt: '这个字怎么读？', options: pyOptions(CHAR_PY[c]), say: c, sayAfter: true, ex: `“${c}”读 ${CHAR_PY[c]}。` }),
+  py: ({ c }) => {
+    const p = CHAR_PY[c], w = (POLY.has(c) || !hasTone(p)) ? ctxWord(c) : null;
+    if (w) return { type: 'pick', prompt: '加点字怎么读？', mark: [w, c], options: pyOptions(p), sayText: '选出加点字的正确读音', ex: `“${w}”中的“${c}”读 ${p}。` };
+    return { type: 'pick', big: c, prompt: '这个字怎么读？', options: pyOptions(p), say: c, sayAfter: true, ex: `“${c}”读 ${p}。` };
+  },
   // 听音选字
   ls: ({ c, u }) => {
     const unit = unitOf(u), b = splitTone(CHAR_PY[c])[0];
@@ -93,7 +111,8 @@ const GEN = {
     const [c, p, w, alt] = DUOYIN[i];
     const opts = [p, alt];
     const [b, t] = splitTone(p); for (const k of shuffle([1, 2, 3, 4])) if (opts.length < 3 && !opts.includes(addTone(b, k))) opts.push(addTone(b, k));
-    return { type: 'pick', prompt: `“${w}”中“${c}”的读音是：`, mark: [w, c], options: opts, ex: `“${w}”的“${c}”读 ${p}。`, say: w, sayAfter: true };
+    const inBook = Object.values(TABLES.shizi).some(arr => arr.some(x => x[0] === c && x[1] === p && x[2]));
+    return { type: 'pick', prompt: `“${w}”中“${c}”的读音是：`, mark: [w, c], options: opts, sayText: '选出加点字的正确读音', ex: `“${w}”的“${c}”读 ${p}。${inBook ? '（课本书后识字表里就是这样标注的）' : ''}` };
   },
   // 写字（田字格里按笔顺写）
   w: ({ c, u }) => ({ type: 'write', char: c, py: CHAR_PY[c], word: wordWith(c, unitOf(u)), prompt: '看拼音，在田字格里写一写' }),
@@ -190,14 +209,15 @@ const STAGES = [
 
 function stageRecipes(u, sid) {
   const uid = u.id;
-  const ziPool = u.shizi.filter(x => !x[2]).map(x => x[0]);
-  const listenable = ziPool.filter(c => !DUO_CHARS.has(c));
+  const ziPool = u.shizi.filter(x => !x[2] && pyOk(x[0])).map(x => x[0]);
+  const listenable = ziPool.filter(listenOk);
   const R = {
     zi: () => [...sample(ziPool, 6).map(c => ({ k: 'py', c, u: uid })), ...sample(listenable, 2).map(c => ({ k: 'ls', c, u: uid })), ...sample(unitDuoyin(u), 2).map(i => ({ k: 'dy', i, u: uid }))],
     xie: () => [...sample(u.xiezi, 5).map(x => ({ k: 'w', c: x[0], u: uid })), ...sample(unitConfuse(u), 3).map(i => ({ k: 'cf', i, u: uid }))],
     ci: () => {
-      const ws = sample(u.ciyu, 7).map(x => x[0]);
-      return [...ws.slice(0, 5).map(w => ({ k: 'sp', w, u: uid })), ...ws.slice(5).map(w => ({ k: 'dt', w, u: uid })), { k: 'pr', u: uid, kind: sample(['jin', 'fan', 'liang'], 1)[0] }];
+      const ws = sample(u.ciyu, 5).map(x => x[0]);
+      const dts = sample(u.ciyu.map(x => x[0]).filter(w => !ws.includes(w) && dtOk(w)), 2);
+      return [...ws.map(w => ({ k: 'sp', w, u: uid })), ...dts.map(w => ({ k: 'dt', w, u: uid })), { k: 'pr', u: uid, kind: sample(['jin', 'fan', 'liang'], 1)[0] }];
     },
     ke: () => sample(authoredIn(u, l => l[0] !== 'Y'), 8),
     ji: () => [...sample(poemRecipes(u), u.poems.length ? 4 : 2), ...sample(authoredIn(u, l => l[0] === 'Y'), 5)],
@@ -224,7 +244,7 @@ function examSections() {
   const uPick = () => sample(UNITS, 1)[0].id;
   return [
     { title: '一、看拼音，写词语', score: 2, rs: sample(ALL_WORDS, 5).map(([w, , k]) => ({ k: 'sp', w, u: (UNITS.find(u => u.keys.includes(k)) || {}).id })) },
-    { title: '二、选择正确的读音', score: 2, rs: [...sample(DUOYIN.map((d, i) => i), 3).map(i => ({ k: 'dy', i })), ...sample(BOOK_CHARS.filter(c => !DUO_CHARS.has(c)), 2).map(c => ({ k: 'py', c }))] },
+    { title: '二、选择正确的读音', score: 2, rs: [...sample(DUOYIN.map((d, i) => i), 3).map(i => ({ k: 'dy', i })), ...sample(BOOK_CHARS.filter(c => pyOk(c) && !DUO_CHARS.has(c)), 2).map(c => ({ k: 'py', c }))] },
     { title: '三、火眼金睛辨字词', score: 2, rs: sample(CONFUSE.map((c, i) => i), 5).map(i => ({ k: 'cf', i })) },
     { title: '四、词语连一连', score: 5, rs: [{ k: 'pr', u: uPick(), kind: 'jin' }, { k: 'pr', u: uPick(), kind: 'fan' }] },
     { title: '五、按课文内容填空', score: 4, rs: sample(recite, 5) },
